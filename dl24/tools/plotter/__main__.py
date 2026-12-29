@@ -1,12 +1,22 @@
 import argparse
 import csv
 import datetime
-import math
+from decimal import Decimal
 
 from matplotlib import ticker
-from matplotlib.pyplot import figure
 import matplotlib.pyplot as plt
-from matplotlib.ticker import AutoMinorLocator
+
+
+def axis_limits(values, include_zero=True):
+    """Leave 5% headroom at the measured extremes, even after a counter reset."""
+    low = min(values, default=0)
+    high = max(values, default=0)
+    if include_zero:
+        low = min(low, 0)
+        high = max(high, 0)
+    if low == high == 0:
+        return 0, 1
+    return low - abs(low) * 0.05, high + abs(high) * 0.05
 
 
 def main():
@@ -16,26 +26,24 @@ def main():
 
     args = argparser.parse_args()
 
-    csvfile = open(args.path, 'r', newline='')
-    wr = csv.reader(csvfile)
+    with open(args.path, 'r', newline='') as csvfile:
+        plot(csv.reader(csvfile))
+    plt.show()
 
+
+def plot(entries):
     date_series = []
     voltage_series = []
     current_series = []
     energy_series = []
     charge_series = []
 
-    is_24v = False
-
     energy_start = None
     charge_start = None
-    energy_end = None
-    charge_end = None
-
     first_date = None
-    entries_i = iter(wr)
-    next(entries_i)
-    for entry in entries_i:
+
+    next(entries, None)
+    for entry in entries:
         dt = datetime.datetime.strptime(entry[0], "%Y-%m-%d %H:%M:%S")
         if first_date is None:
             first_date = dt
@@ -45,34 +53,24 @@ def main():
 
         voltage = float(entry[1])
         current = float(entry[2])
-        energy = float(entry[4])
+        # Subtract the CSV decimals exactly at the Wh/kWh boundary.
+        energy = Decimal(entry[4])
         charge = float(entry[5])
-
-        if voltage > 20:
-            is_24v = True
 
         if energy_start is None:
             energy_start = energy
         if charge_start is None:
             charge_start = charge
 
-        energy_end = energy
-        charge_end = charge
-
         voltage_series.append(voltage)
         current_series.append(current)
-        energy_series.append((energy - energy_start) / 1000)
-        charge_series.append((charge - charge_start))
+        energy_series.append(float(energy - energy_start))
+        charge_series.append(charge - charge_start)
 
-    v_scale_mult = 2 if is_24v else 1
-    min_voltage = 9
-    max_voltage = 14
-    min_current = 0
-    max_current = 20
-    min_charge = 0
-    max_charge = math.ceil((charge_end - charge_start) / 50) * 50
-    min_energy = 0
-    max_energy = math.ceil((energy_end - energy_start) / 1000) * 1
+    energy_unit = "Wh"
+    if max(energy_series, default=0) >= 10_000:
+        energy_series = [value / 1000 for value in energy_series]
+        energy_unit = "kWh"
 
     fig, (ax1_current, ax2_energy) = plt.subplots(2, 1)
     fig.set_size_inches(8.5, 7)
@@ -84,18 +82,15 @@ def main():
     # Voltage
     ax1_voltage.plot(date_series, voltage_series, color='green')
     ax1_voltage.yaxis.set_major_formatter(ticker.FormatStrFormatter('%g V'))
-    # ax1_voltage.yaxis.set_minor_formatter(ticker.FormatStrFormatter('%.1f V'))
-    # ax1_voltage.yaxis.set_minor_locator(AutoMinorLocator())
-    ax1_voltage.set_ylim([min_voltage * v_scale_mult, max_voltage * v_scale_mult])
+    ax1_voltage.set_ylim(axis_limits(voltage_series, include_zero=False))
     ax1_voltage.set_ylabel("Voltage", color='green')
     # ax1_voltage.tick_params(axis='y', labelcolor='green')
 
     # Current
     ax1_current.plot(date_series, current_series, color='red')
-    ax1_current.yaxis.set_major_formatter(ticker.FormatStrFormatter('%d A'))
-    ax1_current.set_ylim([min_current, max_current])
+    ax1_current.yaxis.set_major_formatter(ticker.FormatStrFormatter('%g A'))
+    ax1_current.set_ylim(axis_limits(current_series))
     ax1_current.set_ylabel("Current", color='red')
-    ax1_current.set_yticks(range(0, max_current + 1, 2))
     # ax1_current.tick_params(axis='y', labelcolor='red')
 
     ax2_energy.grid(True)
@@ -103,19 +98,15 @@ def main():
 
     # Energy
     ax2_energy.plot(date_series, energy_series, color='orange')
-    ax2_energy.yaxis.set_major_formatter(ticker.FormatStrFormatter('%.1f'))
-    ax2_energy.set_ylim([min_energy, max_energy])
-    ax2_energy.set_ylabel("Energy [kWh]", color='orange')
+    ax2_energy.set_ylim(axis_limits(energy_series))
+    ax2_energy.set_ylabel(f"Energy [{energy_unit}]", color='orange')
     # ax2_energy.tick_params(axis='y', labelcolor='orange')
 
     # Charge
     ax2_charge.plot(date_series, charge_series, color='red')
-    ax2_charge.yaxis.set_major_formatter(ticker.FormatStrFormatter('%d'))
-    ax2_charge.set_ylim([min_charge, max_charge])
+    ax2_charge.set_ylim(axis_limits(charge_series))
     ax2_charge.set_ylabel("Charge [Ah]", color='red')
     # ax2_charge.tick_params(axis='y', labelcolor='red')
-
-    plt.show()
 
 
 if __name__ == "__main__":

@@ -86,14 +86,19 @@ $ dl24-monitor -p /dev/ttyUSB0
 
 ## Charts plotting
 
-`tools.plotter` module plots charts using matplotlib from the CSV file saved with `tools.monitor`.
+`dl24-plotter` plots charts from the CSV file saved by `dl24-monitor`.
+Each vertical axis scales to the recorded peak with 5% headroom.
+Charge and energy are measured from the first sample. Energy is shown in Wh
+until the peak reaches 10 kWh, then in kWh for the entire chart.
 
 #### Usage
 
 ```shell
-python -m tools.plotter test.csv
+dl24-plotter test.csv
 ```
 
 #### Example
+
+The example below predates autoscaling. Its energy axis now uses Wh.
 
 ![Plotter example](.docs/plotter_example.png)
